@@ -25,6 +25,8 @@ FILE_READ = "file_read"
 FILE_DELETE = "file_delete"
 LOGON = "logon"
 LOGOFF = "logoff"
+LOCK = "lock"                        # Security 4800: the workstation was locked (the logon goes on)
+UNLOCK = "unlock"                    # Security 4801: the workstation was unlocked
 LOG_CLEARED = "log_cleared"          # Security 1102 / System 104 (Microsoft-Windows-Eventlog)
 
 # Device classes
@@ -185,6 +187,9 @@ class Session:
     filesystems: list[str] = field(default_factory=list)
     capacity_bytes: int | None = None
     users: list[str] = field(default_factory=list)
+    # One entry per logged-on account when the stick was connected: {"user", "logon_type", "remote", "screen"}
+    # (screen: locked / unlocked / unknown). Accounts, not people: this says how close each account was to the port.
+    user_context: list[dict[str, Any]] = field(default_factory=list)
     file_events: list[Event] = field(default_factory=list)
     first_seen: bool = False
     score: int = 0

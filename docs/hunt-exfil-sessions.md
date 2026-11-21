@@ -127,9 +127,28 @@ solves a real-world problem:
 | Removal with no matching connect | Kept as a session with an end but no start (still worth reviewing) | n/a |
 | Only storage matters for exfil | Only `usbstor`, `uasp`, `mtp` (or anything with disk events) by default; `--all-classes` shows HID, hubs, etc. | storage only |
 
-**Who was at the keyboard?** Users are attached from logon/logoff events (4624/4634/4647) whose window overlaps the
-session. `MountPoints2` adds a user too, tagged `(MountPoints2)`, but it can point at the *last logged-on* user, so
-treat it as supporting evidence, not proof.
+**Who was at the keyboard?** USBHawk attributes a session to **Windows accounts, not people**: the account that is
+logged on does not have to be the person who plugged the stick in. What it can do is show how close each account was
+to the USB port.
+
+- **Accounts:** every interactive logon (4624 types 2, 7, 10, 11) whose window overlaps the session, until its
+  logoff (4634/4647). A lock (4800) does **not** end a logon, so a stick plugged in after the unlock (4801) is still
+  that account's. `MountPoints2` adds a user too, tagged `(MountPoints2)`, but it can point at the *last logged-on*
+  user, so treat it as supporting evidence, not proof.
+- **State when the stick went in** (`usbhawk.user_context`): for each account logged on at the connect time, its
+  logon type and whether its screen was locked. The table marks the accounts that were unlikely to be at the port:
+
+  | Users cell | Meaning |
+  |---|---|
+  | `NW\j.doe` | Console logon, screen unlocked (or not known) |
+  | `NW\j.doe (locked)` | The stick went into a **locked** PC: someone else may have plugged it in |
+  | `NW\j.doe (RDP)` | The account was connected **remotely**: it cannot be the one at the USB port |
+
+  The screen state needs *Audit Other Logon/Logoff Events* (4800/4801), which is off by default. When the logs hold
+  no 4800/4801 at all, the state is `unknown`, never assumed.
+- **Who copied the data** is the stronger question for an exfiltration case: with EDR or Sysmon file events
+  (`--file-events`), the account that wrote each file is in the event (`InitiatingProcessAccountName`, `User`).
+- **Who was physically there** is outside any log on the PC: badge access, CCTV, desk location.
 
 **Which file activity belongs to the stick?** File events inside the session window are matched in this order:
 
@@ -218,6 +237,7 @@ One JSON document per session, using ECS field names where they exist:
 | `event.risk_score` / `event.severity_label` | `100` / `high` | |
 | `host.name` | `NW-FIN-WS042` | |
 | `user.name` / `user.names` | `NW\j.doe` | First user / all users |
+| `usbhawk.user_context` | `[{"user": "NW\\j.doe", "logon_type": 2, "remote": false, "screen": "locked"}]` | Each account logged on when the stick went in: logon type, RDP or not, screen `locked` / `unlocked` / `unknown` |
 | `usb.device.*` | `serial`, `vid`, `pid`, `vendor`, `product`, `class`, `capacity_bytes`, `drive_letters`, `volume_names`, `vsns_all_time`, ... | Full device profile |
 | `usbhawk.session_id` | `a1b2c3d4e5f60718` | Stable across re-runs |
 | `usbhawk.reasons` | `[{"rule": "...", "points": 25, "why": "..."}]` | **The explanation** |
@@ -228,8 +248,9 @@ One JSON document per session, using ECS field names where they exist:
 ### `sessions.csv` (for Excel and reports)
 
 Columns: `score, severity, host, start_utc, end_utc, duration_min, device_class, vendor, product, serial,
-volume_names, drive_letters, vsns, users, file_writes, first_seen, reasons, session_id`.
-Lists are `;`-separated; reasons look like `first_seen_device(+25) | off_hours(+15)`.
+volume_names, drive_letters, vsns, users, file_writes, first_seen, reasons, session_id, user_context`.
+Lists are `;`-separated; reasons look like `first_seen_device(+25) | off_hours(+15)`; `user_context` looks like
+`NW\j.doe: console, locked`.
 
 ### `devices.jsonl`
 
@@ -340,7 +361,9 @@ straight into a report, and every weight is yours to tune per organisation in `c
      the stick.
    - `drive_letters` plus the session window (Connected, Duration) select the EDR file events, Sysmon 11 or
      Security 4663 records of what was written.
-   - `user.name` with `usbhawk graph … user <name>` lists every stick that person used, on any host.
+   - `user.name` with `usbhawk graph … user <name>` lists every stick that account used, on any host. Check
+     `usbhawk.user_context` first: a stick that went into a locked PC, or while the account was on RDP, points away
+     from that account and towards whoever had physical access.
    - In the fleet graph, a stick with a session scoring ≥ 70 that also visited other hosts raises
      `exfil_device_spread`: those hosts are where the data went, or where it came from. Collect them next.
 6. **Remember the gaps.** No file events usually means *no telemetry*, not *no copying*: without `--file-events` the
@@ -378,7 +401,9 @@ usbhawk devices  [evidence options] [--out DIR]
 ## 11. Known limitations
 
 - **Security 4663 has no device serial.** Removable volumes are inferred (≥ 80 % of activity inside USB sessions).
-- **`setupapi.dev.log` uses the host's *current* time bias**, so it can be an hour off across a DST change.
+- **Users are accounts, not people.** The logged-on account need not be the person at the USB port (a locked or
+  unattended PC, a shared account). `user_context` shows when that is likely; physical presence needs badge or CCTV
+  records.
 - **`setupapi.dev.log` is rotated** into `setupapi.dev.<date>_<time>.log` archives (Windows 11); collect them all
   (`collect_local.ps1` does; KAPE's `USBDevicesLogs` target collects `setupapi.dev*.log`). On one Windows 11 build
   (26300) none of nine logs had a `Device Install (Hardware initiated)` entry for the USB disks used: the first

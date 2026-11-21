@@ -2,6 +2,24 @@
 
 All notable changes to USBHawk. Dates are UTC.
 
+## Unreleased
+
+Raised by a colleague's question: the Windows account that is logged on does not have to be the person who plugged
+the stick in. USBHawk attributes sessions to accounts, and now says how close each account was to the USB port.
+Regression tests built from fictional data (`docs/TESTING.md`, 461 tests).
+
+### Fixed
+- **A screen lock no longer drops the user.** Security 4800 (workstation locked) was read as a logoff, and the later
+  4801 (unlocked) did not reopen the logon, so a stick plugged in after an unlock, or into a locked PC, was attributed
+  to nobody from the logs. A lock now leaves the logon open; only 4634 / 4647 end it.
+
+### Added
+- **The state of each account when the stick went in** (`usbhawk.user_context` in `sessions.jsonl`, a new last
+  `user_context` column in `sessions.csv`): logon type, RDP or console, and the screen `locked`, `unlocked` or
+  `unknown` (4800/4801 need *Audit Other Logon/Logoff Events*; without them the state is never guessed). The table
+  marks the accounts unlikely to be at the port: `NW\j.doe (locked)`, `NW\j.doe (RDP)`. `user.name` / `user.names`
+  are unchanged.
+
 ## 1.0.2 (2026-11-19)
 
 From the second pass over the same real KAPE collection: the 1.0.1 output was right except for the points below.

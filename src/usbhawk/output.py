@@ -12,6 +12,27 @@ from .util import iso
 SEV_STYLE = {"high": "bold red", "medium": "yellow", "low": "cyan", "info": "dim"}
 
 
+def context_marks(c: dict) -> list[str]:
+    """What an analyst should notice about one logged-on account at plug-in time: remote, locked."""
+    marks = ["RDP"] if c.get("remote") else []
+    if c.get("screen") == "locked":
+        marks.append("locked")
+    return marks
+
+
+def context_text(c: dict) -> str:
+    """'NW\\j.doe: console, unlocked' / 'NW\\j.doe: RDP, locked' / '...: logon type unknown, screen unknown'."""
+    access = "RDP" if c.get("remote") else "console" if c.get("logon_type") in (2, 7, 11) else "logon type unknown"
+    screen = c.get("screen") if c.get("screen") in ("locked", "unlocked") else "screen unknown"
+    return f"{c['user']}: {access}, {screen}"
+
+
+def users_text(s: Session) -> list[str]:
+    """Users for the table: 'NW\\j.doe (RDP, locked)' when the account was unlikely to be at the USB port."""
+    marks = {c["user"]: context_marks(c) for c in s.user_context}
+    return [f"{u} ({', '.join(marks[u])})" if marks.get(u) else u for u in s.users]
+
+
 def session_to_ecs(s: Session) -> dict:
     d = s.device
     writes = [e for e in s.file_events if e.kind == FILE_WRITE]
@@ -35,6 +56,7 @@ def session_to_ecs(s: Session) -> dict:
         "usbhawk": {
             "session_id": s.session_id, "score": s.score, "severity": s.severity,
             "reasons": s.reasons, "first_seen": s.first_seen, "vsns": s.vsns,
+            "user_context": s.user_context,
             "filesystems": s.filesystems, "connect_events": s.connect_events,
             "evidence": {"start": s.start_sources, "end": s.end_sources},
             "file_activity": {
@@ -57,7 +79,7 @@ def write_jsonl(sessions: list[Session], path: str) -> None:
 def write_csv(sessions: list[Session], path: str) -> None:
     cols = ["score", "severity", "host", "start_utc", "end_utc", "duration_min", "device_class",
             "vendor", "product", "serial", "volume_names", "drive_letters", "vsns", "users",
-            "file_writes", "first_seen", "reasons", "session_id"]
+            "file_writes", "first_seen", "reasons", "session_id", "user_context"]
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(cols)
@@ -69,7 +91,8 @@ def write_csv(sessions: list[Session], path: str) -> None:
                         d.product or d.friendly_name, d.serial, ";".join(sorted(d.volume_names)),
                         ";".join(sorted(d.drive_letters)), ";".join(s.vsns), ";".join(s.users),
                         sum(e.kind == FILE_WRITE for e in s.file_events), s.first_seen,
-                        " | ".join(f"{r['rule']}(+{r['points']})" for r in s.reasons), s.session_id])
+                        " | ".join(f"{r['rule']}(+{r['points']})" for r in s.reasons), s.session_id,
+                        "; ".join(context_text(c) for c in s.user_context)])
 
 
 def write_devices(ev: Evidence, path: str) -> None:
@@ -114,7 +137,7 @@ def print_sessions(sessions: list[Session], ev: Evidence, limit: int = 50) -> No
             escape(serial),
             escape(f"{','.join(sorted(d.volume_names)) or '-'} {','.join(sorted(d.drive_letters))}"),
             ",".join(s.vsns[:3]) + ("…" if len(s.vsns) > 3 else ""),
-            escape(", ".join(s.users[:2]) or "-"),
+            escape(", ".join(users_text(s)[:2]) or "-"),
             str(sum(e.kind == FILE_WRITE for e in s.file_events)),
             "; ".join(r["rule"] for r in s.reasons) or "-",
         )

@@ -333,7 +333,7 @@ What USBHawk gives you to follow next, and where to take it:
 | **Volume serial number** (`usb.device.vsns_all_time`) | Partition log 1006, EMDMgmt | LNK and JumpList files (they record the volume serial): which files were opened from the stick; `graph` links by it |
 | **Volume name** (`volume_names`) | Portable Devices, EMDMgmt | Shortcuts, recent-file lists, other hosts |
 | **Drive letter + session window** | sessions (`drive_letters`, Connected + Duration) | EDR file events, Sysmon 11, Security 4663 in that window: what was written |
-| **User** (`user.name`) | sessions (MountPoints2), tamper (BAM, MountPoints2) | `usbhawk graph … user <name>`; logon events; the user's other hosts |
+| **User** (`user.name`) | sessions (logons, MountPoints2), tamper (BAM, MountPoints2) | `usbhawk graph … user <name>`; logon events; the user's other hosts. An account, not a person: `usbhawk.user_context` marks a stick that went into a locked PC or arrived during an RDP session |
 | **Volume GUID** | MountPoints2, MountedDevices | Which user mounted which volume |
 | **Cleanup tool run** | tamper (BAM path and time) | Prefetch, Amcache, EDR process events: what ran before and after |
 | **Host + time** | every finding | Proxy, e-mail and cloud logs around the session |

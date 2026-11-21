@@ -15,7 +15,8 @@ from test_exfil_session_building import scenario, write_mde_csv
 
 CSV_COLUMNS = ["score", "severity", "host", "start_utc", "end_utc", "duration_min", "device_class",
                "vendor", "product", "serial", "volume_names", "drive_letters", "vsns", "users",
-               "file_writes", "first_seen", "reasons", "session_id"]
+               "file_writes", "first_seen", "reasons", "session_id",
+               "user_context"]                       # added last, so existing column positions hold
 
 
 def scored(tmp_path):

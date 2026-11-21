@@ -67,12 +67,12 @@ Downloaded by `scripts/fetch_test_samples.py` into `tests\data` (gitignored, nev
 > `WIN-9F6UT4I01JI`), not the Win7 host. Module #3's `evidence_host_mismatch` reports this and excludes those
 > devices from tamper checks; module #2 shows it as a warning.
 
-## Test inventory (453 tests)
+## Test inventory (461 tests)
 
 | Folder | Tests |
 |---|---|
 | `foundations/` | 71 |
-| `hunt_exfil_sessions/` (module #2) | 41 |
+| `hunt_exfil_sessions/` (module #2) | 49 |
 | `hunt_usb_tamper/` (module #3) | 97 |
 | `hunt_detection_rules/` (module #4) | 138 (4 skip without the `[sigma]` extra) |
 | `hunt_fleet_device_graph/` (module #1) | 54 |
@@ -171,6 +171,21 @@ ran without SYSTEM as "unknown-host" and skipped every orphan check.
 | `test_repeat_removals_without_a_connect_are_not_sessions` / `test_a_card_inserted_later_is_still_a_normal_session` | Found on a real PC (test case 3.8): an empty card-reader slot's 1,624 "no media" removals each became a session (1,655 sessions, now 29). Only the first removal may start an end-only session; the rest are counted in one warning; a card inserted later still pairs normally |
 | `test_table_says_unknown_connect_and_flags_generated_serials` | A session without a connect time shows `unknown (removed ...)` instead of `?` / `no-end`; a Windows-made instance ID shows as `(none) <id>`, not as an iSerialNumber |
 
+### `hunt_exfil_sessions/test_exfil_session_user_context.py` (8): accounts, not people
+
+Raised by a colleague's question: the logged-on account does not have to be the person who plugged the stick in.
+Built from the real 4624/4634/4800/4801 handler with fictional accounts.
+
+| Test | Proves |
+|---|---|
+| `test_a_stick_plugged_in_after_an_unlock_is_still_the_users` | **Found while answering it:** a lock (4800) ended the logon, so a stick plugged in after the unlock had no user at all. A lock no longer ends a logon; the screen reads `unlocked` |
+| `test_a_stick_plugged_into_a_locked_pc_says_so` | The account stays a candidate, marked `locked` |
+| `test_an_rdp_session_is_marked_remote` | LogonType 10 is `remote`: that account cannot be at the USB port |
+| `test_screen_state_is_unknown_without_lock_auditing` / `test_screen_is_unlocked_when_lock_auditing_is_on_and_no_lock_came_before` | No 4800/4801 anywhere means the policy was off: `unknown`, never assumed; with auditing on, no lock before the plug-in means `unlocked` |
+| `test_a_logoff_still_ends_the_logon` | Guard: 4634 still ends the logon |
+| `test_two_accounts_each_get_their_own_state` | Fast user switching: one account locked, the other unlocked |
+| `test_context_reaches_jsonl_csv_and_the_table_marker` | `usbhawk.user_context` in the JSONL, the `user_context` CSV column, `(RDP, locked)` in the table; `user.names` unchanged |
+
 ### `hunt_exfil_sessions/test_exfil_scoring_rules.py` (28): each rule and its threshold, in isolation
 
 All at Mon 2026-11-16 10:00 New York, inside work hours, so `off_hours` adds no noise.
@@ -205,7 +220,7 @@ If one of these breaks, a Splunk/Elastic search or dashboard probably breaks too
 | `test_ecs_document_has_siem_fields` | `@timestamp`, `event.*` (duration in **nanoseconds**), `host.name`, `user.name`, `usb.device.*`, reasons, byte counts |
 | `test_all_timestamps_are_utc_z` | Every timestamp ends in `Z` |
 | `test_jsonl_one_valid_document_per_session` | One valid JSON document per line, one line per session |
-| `test_csv_columns_and_reason_format` | Exact CSV header; reasons formatted `rule(+points)`; lists `;`-separated |
+| `test_csv_columns_and_reason_format` | Exact CSV header (`user_context` was added last, so existing positions hold); reasons formatted `rule(+points)`; lists `;`-separated |
 | `test_session_id_is_stable_across_runs` | The same evidence gives the same session ID (no duplicate SIEM records on re-run) |
 
 ### `hunt_usb_tamper/test_tamper_scenarios.py` (22): scenarios S1–S8 on synthetic evidence

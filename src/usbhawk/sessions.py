@@ -12,7 +12,7 @@ from collections import defaultdict
 from datetime import timedelta
 
 from .model import (CONNECT, DISCONNECT, FILE_DELETE, FILE_READ, FILE_WRITE, FIRST_INSTALL,
-                    LOGOFF, LOGON, MTP, OTHER, UASP, USBSTOR, Event, Evidence, Session)
+                    LOCK, LOGOFF, LOGON, MTP, UNLOCK, OTHER, UASP, USBSTOR, Event, Evidence, Session)
 from .util import iso
 
 STORAGE_CLASSES = {USBSTOR, UASP, MTP}
@@ -153,26 +153,65 @@ def _window(s: Session, cap_hours: int):
     return start, end
 
 
+REMOTE_LOGON_TYPES = {10}             # RemoteInteractive (RDP): that account cannot be the one at the USB port
+
+
+def _screen_at(locks: list[tuple], ts, auditing: bool) -> str:
+    """locked / unlocked / unknown for one logon at `ts`, from its 4800/4801 events (sorted)."""
+    if not auditing:
+        return "unknown"                      # no 4800/4801 anywhere: "Audit Other Logon/Logoff Events" was off
+    state = "unlocked"                        # a logon starts unlocked
+    for when, kind in locks:
+        if when > ts:
+            break
+        state = "locked" if kind == LOCK else "unlocked"
+    return state
+
+
 def _attach_users(ev: Evidence, sessions: list[Session]) -> None:
-    logons: dict[str, list] = {}
-    for e in sorted((e for e in ev.events if e.kind in (LOGON, LOGOFF)), key=lambda e: e.ts):
+    """Accounts, not people: every account logged on during the session, plus its state when the stick went in.
+
+    A lock (4800) does not end a logon; only a logoff (4634/4647) does. Each account gets its logon type (RDP is
+    remote) and whether its screen was locked at the connect time, so an analyst can see when the logged-on
+    account is unlikely to be the person who plugged the stick in.
+    """
+    logons: dict[str, dict] = {}
+    events = sorted((e for e in ev.events if e.kind in (LOGON, LOGOFF, LOCK, UNLOCK)), key=lambda e: e.ts)
+    auditing = any(e.kind in (LOCK, UNLOCK) for e in events)
+    for e in events:
         lid = e.details.get("logon_id") or e.user
         if e.kind == LOGON:
-            logons.setdefault(lid, [e.user, e.ts, None])
-        elif lid in logons and logons[lid][2] is None:
-            logons[lid][2] = e.ts
+            logons.setdefault(lid, {"user": e.user, "on": e.ts, "off": None,
+                                    "type": e.details.get("logon_type"), "locks": []})
+        elif e.kind in (LOCK, UNLOCK) and lid not in logons:
+            # its 4624 rolled out of the Security log: the account was logged on at least from here
+            logons[lid] = {"user": e.user, "on": e.ts, "off": None, "type": None, "locks": [(e.ts, e.kind)]}
+        elif lid not in logons or logons[lid]["off"] is not None:
+            continue
+        elif e.kind == LOGOFF:
+            logons[lid]["off"] = e.ts
+        else:
+            logons[lid]["locks"].append((e.ts, e.kind))
     for s in sessions:
         start, end = _window(s, 24)
-        users = []
+        users, context = [], []
         if start:
-            for user, lon, loff in logons.values():
-                if lon <= end and (loff is None or loff >= start) and user not in users:
-                    users.append(user)
+            for lo in logons.values():
+                if not (lo["on"] <= end and (lo["off"] is None or lo["off"] >= start)):
+                    continue
+                if lo["user"] not in users:
+                    users.append(lo["user"])
+                at = s.start           # state when the stick went in (end-only sessions have no such moment)
+                if at and lo["on"] <= at and (lo["off"] is None or lo["off"] >= at) \
+                        and not any(c["user"] == lo["user"] for c in context):
+                    context.append({"user": lo["user"], "logon_type": lo["type"],
+                                    "remote": lo["type"] in REMOTE_LOGON_TYPES,
+                                    "screen": _screen_at(lo["locks"], at, auditing)})
         for u in sorted(s.device.users):            # MountPoints2 attribution (USBSTOR only)
             tag = f"{u} (MountPoints2)"
             if not any(x.lower().endswith(u.lower()) for x in users):
                 users.append(tag)
-        s.users = users
+        s.users, s.user_context = users, context
 
 
 def _attach_files(ev: Evidence, sessions: list[Session], cap_hours: int) -> None:

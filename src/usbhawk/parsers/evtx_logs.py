@@ -18,7 +18,7 @@ import re
 from evtx import PyEvtxParser
 
 from ..model import (CONNECT, DISCONNECT, FILE_DELETE, FILE_READ, FILE_WRITE, FIRST_INSTALL,
-                     LOG_CLEARED, LOGOFF, LOGON, Event, Evidence)
+                     LOCK, LOG_CLEARED, LOGOFF, LOGON, UNLOCK, Event, Evidence)
 from ..util import (fs_from_vbr, mbr_disk_signature, mbr_partitions, parse_usb_instance, parse_usbstor_path,
                     to_utc, vsn_from_vbr)
 
@@ -303,8 +303,10 @@ def _on_logon(ev, ts, eid, ed) -> int:
         if ltype not in INTERACTIVE_LOGON_TYPES:
             return 0
         kind, details = LOGON, {"logon_type": ltype}
+    elif eid == 4800:                 # locked: the logon goes on (a lock used to end it, losing later plug-ins)
+        kind, details = LOCK, {}
     elif eid == 4801:
-        kind, details = LOGON, {"logon_type": "unlock"}
+        kind, details = UNLOCK, {}
     else:
         kind, details = LOGOFF, {"event_id": eid}
     details["logon_id"] = ed.get("TargetLogonId")

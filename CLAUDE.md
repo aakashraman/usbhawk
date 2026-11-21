@@ -15,7 +15,7 @@ py -3 -m venv .venv; .\.venv\Scripts\Activate.ps1        # Linux: python3 -m ven
 pip install -e ".[dev]"
 python scripts\fetch_test_samples.py    # downloads public sample hives/evtx into tests\data (gitignored)
 pip install -e ".[dev,sigma]"           # sigma extra: pySigma + SigmaHQ validators (Sigma tests skip without it)
-pytest -q                               # must stay green (453); run after every change
+pytest -q                               # must stay green (461); run after every change
 pytest -q tests\hunt_usb_tamper         # one hunt's tests
 usbhawk sessions --triage tests\data --tz America/New_York
 usbhawk devices  --triage tests\data
@@ -79,6 +79,9 @@ cli.py      argparse subcommands
   an October install collected in November was an hour off with `ActiveTimeBias`); the bias is only a fallback.
 - 4663 has no device serial; removable volume inferred from activity inside sessions (≥80%).
 - MountPoints2 can attribute to the *last logged-on* user; treat as supporting evidence, not proof.
+- Users are accounts, not people. A lock (4800) does NOT end a logon (only 4634/4647 do; it used to, and plug-ins after
+  an unlock had no user). `Session.user_context` gives each account's logon type (10 = RDP, remote) and screen state at
+  connect time; no 4800/4801 anywhere = auditing off = `unknown`, never assumed.
 - Windows 7 (NIST CFReDS case): no `0066/0067` properties and no Partition/Diagnostic log, so only first connections;
   EMDMgmt entries may lack the `USBSTOR#` device path; MBR volumes stay unlinked. Plans in `ideas/`.
 - Event logs can mix computer names on ONE host (renamed PC, base image): `evidence_host_mismatch` says "mixed" when
